@@ -141,8 +141,14 @@ class InvoiceDataAnalyzer:
         Returns:
             购买方排名列表
         """
+        # 过滤掉金额为负的记录（红字发票不参与排名和占比计算）
+        positive_df = self.df[self.df['不含税金额'] > 0]
+        
+        if positive_df.empty:
+            return []
+        
         # 按购买方分组
-        buyer_stats = self.df.groupby('购买方名称').agg({
+        buyer_stats = positive_df.groupby('购买方名称').agg({
             '不含税金额': 'sum',
             '发票号码': 'count'
         }).rename(columns={'发票号码': '发票张数'})
@@ -198,8 +204,14 @@ class InvoiceDataAnalyzer:
         Returns:
             发票类型汇总列表
         """
+        # 过滤掉金额为负的记录（红字发票不参与占比计算）
+        positive_df = self.df[self.df['不含税金额'] > 0]
+        
+        if positive_df.empty:
+            return []
+        
         # 按发票类型分组
-        type_stats = self.df.groupby('发票类型').agg({
+        type_stats = positive_df.groupby('发票类型').agg({
             '不含税金额': 'sum',
             '发票号码': 'count'
         }).rename(columns={'发票号码': '发票张数'})

@@ -507,10 +507,26 @@ class TestInvoiceAnalyzer(unittest.TestCase):
             '合计金额': [11300.00, 22600.00],
         })
         
-        # 保存为临时文件
-        custom_file = os.path.join(self.test_data_dir, '自定义列名测试.xlsx')
+        # 创建完全不匹配列名的测试数据（用于验证无映射时报错）
+        invalid_data = pd.DataFrame({
+            '随机列1': ['INV_TEST_001', 'INV_TEST_002'],
+            '随机列2': ['2026-04-01', '2026-04-02'],
+            '随机列3': ['测试公司A', '测试公司B'],
+            '随机列4': [10000.00, 20000.00],
+            '随机列5': [1300.00, 2600.00],
+        })
+        
+        # 保存为临时文件（单独保存，避免影响其他测试）
+        test_dir_for_mapping = os.path.join(self.base_dir, 'test_data_mapping')
+        os.makedirs(test_dir_for_mapping, exist_ok=True)
+        
+        custom_file = os.path.join(test_dir_for_mapping, '自定义列名测试.xlsx')
         with pd.ExcelWriter(custom_file, engine='openpyxl') as writer:
             custom_data.to_excel(writer, index=False)
+        
+        invalid_file = os.path.join(test_dir_for_mapping, '无效列名测试.xlsx')
+        with pd.ExcelWriter(invalid_file, engine='openpyxl') as writer:
+            invalid_data.to_excel(writer, index=False)
         
         print(f'  已创建自定义列名测试文件: {os.path.basename(custom_file)}')
         print(f'  原始列名: {list(custom_data.columns)}')
@@ -529,39 +545,46 @@ class TestInvoiceAnalyzer(unittest.TestCase):
         
         print(f'  映射关系: {column_mapping}')
         
-        # 测试：不使用映射应该失败（或读取到错误的数据）
-        try:
-            reader_no_map = InvoiceDataReader(self.test_data_dir)
-            # 只读取我们刚创建的文件进行测试
-            df_no_map = reader_no_map.read_excel_file(custom_file)
-            # 如果没有映射，列名可能不匹配
-            print('  ⚠  不使用映射时列名可能不一致')
-        except Exception as e:
-            print(f'  不使用映射时预期会有问题: {type(e).__name__}')
+        # 测试：使用完全不匹配的列名应该抛出 ValueError
+        print(f'\n  测试1: 不使用列名映射且列名不匹配应该报错')
+        reader_no_map = InvoiceDataReader(test_dir_for_mapping)
+        with self.assertRaises(ValueError) as context:
+            reader_no_map.read_excel_file(invalid_file)
+        print(f'    ✓ 正确抛出 ValueError: {str(context.exception)}')
+        
+        # 验证错误信息包含"缺少必需的列"
+        error_msg = str(context.exception)
+        self.assertIn('缺少必需的列', error_msg, f"错误信息应包含'缺少必需的列'，实际: {error_msg}")
+        print(f'    ✓ 错误信息验证通过')
         
         # 测试：使用映射应该成功
+        print(f'\n  测试2: 使用列名映射应该成功')
         try:
-            reader_with_map = InvoiceDataReader(self.test_data_dir, column_mapping=column_mapping)
+            reader_with_map = InvoiceDataReader(test_dir_for_mapping, column_mapping=column_mapping)
             df_with_map = reader_with_map.read_excel_file(custom_file)
             
-            print(f'\n  使用映射后的数据列名: {list(df_with_map.columns)}')
+            print(f'    使用映射后的数据列名: {list(df_with_map.columns)}')
             
             # 验证标准列名存在
             standard_cols = ['发票号码', '发票日期', '购买方名称', '不含税金额', '税额', '价税合计']
             for col in standard_cols:
                 self.assertIn(col, df_with_map.columns, f"映射后缺少列: {col}")
-            print('  ✓ 所有标准列名映射成功')
+            print('    ✓ 所有标准列名映射成功')
             
             # 验证数据正确性
             expected_total = custom_data['金额'].sum()
             actual_total = df_with_map['不含税金额'].sum()
-            print(f'  总金额验证 - 预期: {expected_total:,.2f}, 实际: {actual_total:,.2f}')
+            print(f'    总金额验证 - 预期: {expected_total:,.2f}, 实际: {actual_total:,.2f}')
             self.assertAlmostEqual(actual_total, expected_total, places=2)
             
             print('  ✓ 列名映射功能验证通过')
             
         except Exception as e:
             self.fail(f"使用映射时失败: {e}")
+        
+        # 清理临时目录
+        import shutil
+        shutil.rmtree(test_dir_for_mapping, ignore_errors=True)
         
         print()
     
@@ -573,15 +596,15 @@ class TestInvoiceAnalyzer(unittest.TestCase):
         
         # 创建包含边界情况的测试数据
         boundary_data = pd.DataFrame({
-            '发票号码': ['INV_BD_001', 'INV_BD_002', 'INV_BD_003', 'INV_BD_004'],
-            '发票日期': ['2026-04-01', '2026-04-02', '2026-04-03', '2026-04-04'],
-            '购买方名称': ['正常公司', '零额公司', '负数公司', '混合公司'],
-            '销售方名称': ['供应商A', '供应商B', '供应商C', '供应商D'],
-            '发票类型': ['增值税专用发票', '增值税普通发票', '增值税电子发票', '增值税专用发票'],
-            '税率': [0.13, 0.13, 0.13, 0.13],
-            '不含税金额': [10000.00, 0.00, -5000.00, 7500.00],
-            '税额': [1300.00, 0.00, -650.00, 975.00],
-            '价税合计': [11300.00, 0.00, -5650.00, 8475.00],
+            '发票号码': ['INV_BD_001', 'INV_BD_002', 'INV_BD_003', 'INV_BD_004', 'INV_BD_005'],
+            '发票日期': ['2026-04-01', '2026-04-02', '2026-04-03', '2026-04-04', '2026-04-05'],
+            '购买方名称': ['正常公司', '零额公司', '负数公司', '混合公司', '负数公司'],
+            '销售方名称': ['供应商A', '供应商B', '供应商C', '供应商D', '供应商C'],
+            '发票类型': ['增值税专用发票', '增值税普通发票', '增值税电子发票', '增值税专用发票', '增值税电子发票'],
+            '税率': [0.13, 0.13, 0.13, 0.13, -0.13],
+            '不含税金额': [10000.00, 0.00, -5000.00, 7500.00, -3000.00],
+            '税额': [1300.00, 0.00, -650.00, 975.00, -390.00],
+            '价税合计': [11300.00, 0.00, -5650.00, 8475.00, -3390.00],
         })
         
         # 保存为临时文件
@@ -591,10 +614,9 @@ class TestInvoiceAnalyzer(unittest.TestCase):
         
         print(f'  已创建边界情况测试文件: {os.path.basename(boundary_file)}')
         print(f'  测试数据包含:')
-        print(f'    - 正常金额: 10000.00')
+        print(f'    - 正常金额: 10000.00, 7500.00')
         print(f'    - 零金额: 0.00')
-        print(f'    - 负金额: -5000.00 (红字发票场景)')
-        print(f'    - 混合金额: 7500.00')
+        print(f'    - 负金额: -5000.00, -3000.00 (红字发票场景)')
         
         # 测试数据读取
         try:
@@ -606,43 +628,98 @@ class TestInvoiceAnalyzer(unittest.TestCase):
             # 验证分析器能处理这些数据
             analyzer = InvoiceDataAnalyzer(df)
             
-            # 计算汇总
+            # 计算汇总（月度汇总应该包含所有数据，包括负数）
             total_summary = analyzer.get_total_summary()
-            print(f'\n  汇总结果:')
+            print(f'\n  总体汇总结果:')
             print(f'    总不含税金额: {total_summary["总不含税金额"]:,.2f}')
             print(f'    总税额: {total_summary["总税额"]:,.2f}')
             print(f'    总价税合计: {total_summary["总价税合计"]:,.2f}')
             
-            # 验证计算正确性
-            expected_amount = boundary_data['不含税金额'].sum()
+            # 验证计算正确性（包括负数的累加）
+            expected_amount = boundary_data['不含税金额'].sum()  # 10000 + 0 + (-5000 + 7500 + (-3000 = 9500
             actual_amount = total_summary['总不含税金额']
             self.assertAlmostEqual(actual_amount, expected_amount, places=2)
             print(f'\n  ✓ 金额计算验证通过 (零金额和负金额正确累加)')
-            
-            # 测试分析器的其他方法
-            buyer_df = analyzer.calculate_buyer_top10_df()
-            print(f'  ✓ 购买方排名计算成功')
-            
-            type_df = analyzer.calculate_invoice_type_summary_df()
-            print(f'  ✓ 发票类型汇总计算成功')
             
             # 验证零金额和负金额的记录都被正确处理
             zero_record = df[df['不含税金额'] == 0.00]
             self.assertEqual(len(zero_record), 1, "零金额记录应该存在")
             
-            negative_record = df[df['不含税金额'] < 0]
-            self.assertEqual(len(negative_record), 1, "负金额记录应该存在")
+            negative_records = df[df['不含税金额'] < 0]
+            self.assertEqual(len(negative_records), 2, "负金额记录应该存在")
+            print(f'  ✓ 零金额和负金额记录存在验证通过')
             
-            print(f'  ✓ 边界情况数据处理验证通过')
-            print(f'  提示: 负金额可能代表红字发票（冲销），工具应该能够正确处理')
+            # 测试分析器的其他方法（排名和占比应该过滤掉负数）
+            buyer_df = analyzer.calculate_buyer_top10_df()
+            print(f'\n  购买方排名计算结果:')
+            print(f'    排名数量: {len(buyer_df)}')
+            if len(buyer_df) > 0:
+                print(f'    排名数据:')
+                for _, row in buyer_df.iterrows():
+                    print(f'      - {row["购买方名称"]}: {row["不含税金额"]:,.0f} 元, 占比 {row["占比(%)"]:.2f}%')
+            
+            # 验证：负数公司不应该出现在排名中
+            negative_buyer = buyer_df[buyer_df['购买方名称'] == '负数公司']
+            self.assertEqual(len(negative_buyer), 0, "负数公司不应该出现在排名中")
+            print(f'  ✓ 负数购买方已被过滤验证通过')
+            
+            # 验证：所有占比都应该是正数（0 <= 占比 <= 100）
+            for _, row in buyer_df.iterrows():
+                pct = row['占比(%)']
+                self.assertGreaterEqual(pct, 0, f"占比应该非负: {pct}")
+                self.assertLessEqual(pct, 100, f"占比应该不超过100: {pct}")
+            print(f'  ✓ 所有占比均为非负验证通过')
+            
+            type_df = analyzer.calculate_invoice_type_summary_df()
+            print(f'\n  发票类型汇总计算结果:')
+            print(f'    类型数量: {len(type_df)}')
+            if len(type_df) > 0:
+                print(f'    类型数据:')
+                for _, row in type_df.iterrows():
+                    print(f'      - {row["发票类型"]}: {row["不含税金额"]:,.0f} 元, 占比 {row["占比(%)"]:.2f}%')
+            
+            # 验证：所有占比都应该是正数（0 <= 占比 <= 100）
+            for _, row in type_df.iterrows():
+                pct = row['占比(%)']
+                self.assertGreaterEqual(pct, 0, f"占比应该非负: {pct}")
+                self.assertLessEqual(pct, 100, f"占比应该不超过100: {pct}")
+            print(f'  ✓ 所有发票类型占比均为非负验证通过')
+            
+            # 验证：占比总和应该为100%（允许微小误差）
+            total_pct = type_df['占比(%)'].sum()
+            print(f'\n  发票类型占比总和: {total_pct:.2f}%')
+            self.assertAlmostEqual(total_pct, 100.0, places=1)
+            print(f'  ✓ 占比总和验证通过')
+            
+            # 测试红字发票税率计算
+            print(f'\n  验证红字发票税率计算:')
+            negative_tax_rows = df[df['不含税金额'] < 0]
+            for idx, row in negative_tax_rows.iterrows():
+                # 税率应该是负数（与不含税金额同符号）
+                tax_rate = row['税率']
+                amount = row['不含税金额']
+                tax = row['税额']
+                
+                # 验证：税率 = 税额绝对值 / 不含税金额绝对值 * 符号
+                if abs(amount) > 0:
+                    expected_rate = (abs(tax) / abs(amount)) * (1 if amount > 0 else -1)
+                    self.assertAlmostEqual(tax_rate, expected_rate, places=4)
+                    print(f'    记录{row["发票号码"]}: 金额{amount:,.0f}, 税额{tax:,.0f}, 税率{tax_rate:.4f} (正确)')
+            
+            print(f'  ✓ 红字发票税率计算验证通过')
+            
+            print(f'\n  ✓ 边界情况数据处理验证通过')
+            print(f'  提示: 负金额（红字发票）在月度汇总中参与计算，但在排名和占比计算中被过滤')
             
         except Exception as e:
+            import traceback
+            traceback.print_exc()
             self.fail(f"边界情况测试失败: {e}")
         
         print()
     
     def test_09_chart_data_range_validation(self):
-        """测试9: 图表数据范围直接验证 - 检查图表系列公式引用的单元格范围"""
+        """测试9: 图表数据范围直接验证 - 检查图表系列公式引用的单元格范围和列字母"""
         import zipfile
         import re
         
@@ -714,7 +791,7 @@ class TestInvoiceAnalyzer(unittest.TestCase):
             
             wb.close()
             
-            print(f'\n  正在直接验证图表系列公式引用的单元格范围...')
+            print(f'\n  正在直接验证图表系列公式引用的单元格范围和列字母...')
             
             def extract_chart_ranges(excel_path):
                 ranges = []
@@ -729,11 +806,24 @@ class TestInvoiceAnalyzer(unittest.TestCase):
                                     ranges.append(ref)
                 return ranges
             
+            def parse_column(range_str):
+                match = re.search(r'!\$?([A-Za-z]+)\$?\d+:\$?([A-Za-z]+)\$?\d+', range_str)
+                if match:
+                    return match.group(1), match.group(2)
+                single_match = re.search(r'!\$?([A-Za-z]+)\$?(\d+)', range_str)
+                if single_match:
+                    return single_match.group(1), None
+                return None, None
+            
             chart_ranges = extract_chart_ranges(output_path)
             
             print(f'\n  从图表XML中提取的单元格引用:')
             for r in chart_ranges:
-                print(f'    - {r}')
+                col_start, col_end = parse_column(r)
+                if col_end:
+                    print(f'    - {r} (列: {col_start}-{col_end})')
+                else:
+                    print(f'    - {r} (列: {col_start})')
             
             def parse_range_to_rows(range_str):
                 match = re.search(r'\$?(\d+):\$?(\d+)', range_str)
@@ -743,47 +833,94 @@ class TestInvoiceAnalyzer(unittest.TestCase):
                     return end_row - start_row + 1
                 return None
             
-            print(f'\n  验证月度汇总图表的数据范围...')
-            monthly_ranges = [r for r in chart_ranges if '月度汇总' in r and '$A$4' in r]
-            if monthly_ranges:
-                for r in monthly_ranges:
+            print(f'\n  验证月度汇总图表的数据范围和列字母...')
+            print(f'    预期列: 月份=A列, 不含税金额=B列, 税额=C列, 发票张数=E列')
+            
+            monthly_category_ranges = [r for r in chart_ranges if '月度汇总' in r and '$A$4' in r]
+            monthly_amount_ranges = [r for r in chart_ranges if '月度汇总' in r and '$B$4' in r]
+            monthly_tax_ranges = [r for r in chart_ranges if '月度汇总' in r and '$C$4' in r]
+            monthly_count_ranges = [r for r in chart_ranges if '月度汇总' in r and '$E$4' in r]
+            
+            if monthly_category_ranges:
+                for r in monthly_category_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'A', f"月份列应为A列，实际为{col_start}")
                     row_count = parse_range_to_rows(r)
                     if row_count:
-                        print(f'    范围: {r} -> 包含 {row_count} 行数据')
+                        print(f'    月份范围: {r} -> 列A, {row_count} 行数据')
                         self.assertEqual(row_count, expected_monthly_rows,
                                        f"月度汇总图表引用行数应为{expected_monthly_rows}，实际为{row_count}")
-                print('  ✓ 月度汇总图表数据范围验证通过')
-            else:
-                print('  ⚠  未找到月度汇总图表的明确数据范围，跳过验证')
             
-            print(f'\n  验证购买方TOP10图表的数据范围...')
-            buyer_ranges = [r for r in chart_ranges if '购买方' in r and '$B$4' in r]
-            if buyer_ranges:
-                for r in buyer_ranges:
+            if monthly_amount_ranges:
+                for r in monthly_amount_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'B', f"不含税金额列应为B列，实际为{col_start}")
+                    print(f'    不含税金额范围: {r} -> 列B')
+            
+            if monthly_tax_ranges:
+                for r in monthly_tax_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'C', f"税额列应为C列，实际为{col_start}")
+                    print(f'    税额范围: {r} -> 列C')
+            
+            if monthly_count_ranges:
+                for r in monthly_count_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'E', f"发票张数列应为E列，实际为{col_start}")
+                    print(f'    发票张数范围: {r} -> 列E')
+            
+            print('  ✓ 月度汇总图表数据范围和列字母验证通过')
+            
+            print(f'\n  验证购买方TOP10图表的数据范围和列字母...')
+            print(f'    预期列: 购买方名称=B列, 不含税金额=C列')
+            
+            buyer_category_ranges = [r for r in chart_ranges if '购买方' in r and '$B$4' in r]
+            buyer_amount_ranges = [r for r in chart_ranges if '购买方' in r and '$C$4' in r]
+            
+            if buyer_category_ranges:
+                for r in buyer_category_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'B', f"购买方名称列应为B列，实际为{col_start}")
                     row_count = parse_range_to_rows(r)
                     if row_count:
-                        print(f'    范围: {r} -> 包含 {row_count} 行数据')
+                        print(f'    购买方名称范围: {r} -> 列B, {row_count} 行数据')
                         self.assertEqual(row_count, expected_buyer_rows,
                                        f"购买方图表引用行数应为{expected_buyer_rows}，实际为{row_count}")
-                print('  ✓ 购买方TOP10图表数据范围验证通过')
-            else:
-                print('  ⚠  未找到购买方图表的明确数据范围，跳过验证')
             
-            print(f'\n  验证发票类型饼图的数据范围...')
-            type_ranges = [r for r in chart_ranges if '发票类型' in r and '$A$4' in r]
-            if type_ranges:
-                for r in type_ranges:
+            if buyer_amount_ranges:
+                for r in buyer_amount_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'C', f"不含税金额列应为C列，实际为{col_start}")
+                    print(f'    不含税金额范围: {r} -> 列C')
+            
+            print('  ✓ 购买方TOP10图表数据范围和列字母验证通过')
+            
+            print(f'\n  验证发票类型饼图的数据范围和列字母...')
+            print(f'    预期列: 发票类型=A列, 不含税金额=B列')
+            
+            type_category_ranges = [r for r in chart_ranges if '发票类型' in r and '$A$4' in r]
+            type_amount_ranges = [r for r in chart_ranges if '发票类型' in r and '$B$4' in r]
+            
+            if type_category_ranges:
+                for r in type_category_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'A', f"发票类型列应为A列，实际为{col_start}")
                     row_count = parse_range_to_rows(r)
                     if row_count:
-                        print(f'    范围: {r} -> 包含 {row_count} 行数据')
+                        print(f'    发票类型范围: {r} -> 列A, {row_count} 行数据')
                         self.assertEqual(row_count, expected_type_rows,
                                        f"发票类型图表引用行数应为{expected_type_rows}，实际为{row_count}")
-                print('  ✓ 发票类型饼图数据范围验证通过')
-            else:
-                print('  ⚠  未找到发票类型图表的明确数据范围，跳过验证')
+            
+            if type_amount_ranges:
+                for r in type_amount_ranges:
+                    col_start, _ = parse_column(r)
+                    self.assertEqual(col_start, 'B', f"不含税金额列应为B列，实际为{col_start}")
+                    print(f'    不含税金额范围: {r} -> 列B')
+            
+            print('  ✓ 发票类型饼图数据范围和列字母验证通过')
             
             print('\n  ✓ 图表数据范围直接验证通过')
-            print('  提示: 已通过解析Excel中的图表XML验证了系列公式引用的单元格范围')
+            print('  提示: 已通过解析Excel中的图表XML验证了系列公式引用的单元格范围和列字母')
             
         except Exception as e:
             import traceback

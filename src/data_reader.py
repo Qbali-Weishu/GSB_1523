@@ -215,19 +215,29 @@ class InvoiceDataReader:
         if '发票日期' in df.columns:
             df['发票日期'] = pd.to_datetime(df['发票日期'], errors='coerce')
         
-        # 转换数值类型
+        # 转换数值类型 - 先尝试直接转换，失败再清洗逗号
         numeric_cols = ['不含税金额', '税额', '价税合计', '税率']
         for col in numeric_cols:
             if col in df.columns:
-                # 尝试转换为数值，处理可能的字符串格式（如带逗号的数字）
-                df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
+                # 先尝试直接转换
+                converted = pd.to_numeric(df[col], errors='coerce')
+                # 检查是否有转换失败的值
+                if converted.isna().any():
+                    # 有失败的，尝试清洗逗号后再转
+                    df[col] = pd.to_numeric(df[col].astype(str).str.replace(',', ''), errors='coerce')
+                else:
+                    df[col] = converted
         
-        # 确保税率存在（如果没有则从金额计算）
-        if '税率' not in df.columns or df['税率'].isna().all():
-            # 从税额和不含税金额计算税率
-            mask = df['不含税金额'] > 0
-            df.loc[mask, '税率'] = df.loc[mask, '税额'] / df.loc[mask, '不含税金额']
-            df['税率'] = df['税率'].fillna(0.13)  # 默认13%
+        # 从税额和不含税金额计算税率（更可靠，尤其是红字发票）
+        # 税率 = 税额绝对值 / 不含税金额绝对值 * 符号
+        # 符号：与不含税金额一致
+        mask = df['不含税金额'].abs() > 0
+        abs_amount = df.loc[mask, '不含税金额'].abs()
+        sign = (df.loc[mask, '不含税金额'] / abs_amount)
+        df.loc[mask, '税率'] = (df.loc[mask, '税额'].abs() / abs_amount) * sign
+        
+        # 无法计算的填充默认13%
+        df['税率'] = df['税率'].fillna(0.13)
         
         return df
     

@@ -35,6 +35,12 @@ class ModernStyleConfig:
         '#00B0F0', '#FFC000', '#5B9BD5', '#9E480E',
         '#548235', '#5B2C6F',
     ]
+    
+    # 字体大小配置
+    FONT_SIZES = {
+        'chart_title': 14,
+        'chart_axis': 10,
+    }
 
 
 class ReportGenerator:
@@ -277,13 +283,23 @@ class ReportGenerator:
         column_chart = workbook.add_chart({'type': 'column'})
         column_chart.set_title({
             'name': '月度金额统计',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_title'],
+                'bold': True,
+            },
         })
         column_chart.set_x_axis({
             'name': '月份',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_axis'],
+            },
         })
         column_chart.set_y_axis({
             'name': '金额（元）',
             'num_format': '#,##0',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_axis'],
+            },
         })
         column_chart.set_legend({
             'position': 'bottom',
@@ -345,14 +361,24 @@ class ReportGenerator:
         chart = workbook.add_chart({'type': 'bar'})
         chart.set_title({
             'name': f'购买方金额TOP{actual_count}排名',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_title'],
+                'bold': True,
+            },
         })
         chart.set_x_axis({
             'name': '不含税金额（元）',
             'num_format': '#,##0',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_axis'],
+            },
         })
         chart.set_y_axis({
             'name': '购买方',
             'reverse': True,
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_axis'],
+            },
         })
         chart.set_legend({'none': True})
         chart.set_style(10)
@@ -399,6 +425,10 @@ class ReportGenerator:
         chart = workbook.add_chart({'type': 'pie'})
         chart.set_title({
             'name': '发票类型金额占比',
+            'name_font': {
+                'size': ModernStyleConfig.FONT_SIZES['chart_title'],
+                'bold': True,
+            },
         })
         chart.set_legend({
             'position': 'bottom',
@@ -426,7 +456,7 @@ class ReportGenerator:
                 'percentage': True,
                 'category': True,
                 'leader_lines': True,
-                'position': 'best_fit',
+                'position': 'outside_end',
                 'separator': '\n',
             },
             'points': points,
