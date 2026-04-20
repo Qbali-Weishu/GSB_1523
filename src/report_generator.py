@@ -386,7 +386,7 @@ class ReportGenerator:
         
         return chart
     
-    def _create_invoice_type_chart(self, workbook, worksheet, data_range: str):
+    def _create_invoice_type_chart(self, workbook, worksheet, data_range: str, actual_count: int = 0):
         """
         创建发票类型占比图表（饼图）
         
@@ -394,6 +394,7 @@ class ReportGenerator:
             workbook: 工作簿对象
             worksheet: 工作表对象
             data_range: 数据范围
+            actual_count: 实际数据条数
         """
         chart = workbook.add_chart({'type': 'pie'})
         chart.set_title({
@@ -404,24 +405,36 @@ class ReportGenerator:
         })
         chart.set_style(10)
         
+        # 计算实际的数据范围
+        sheet_name = data_range.split('!')[0]
+        categories_end = 3 + actual_count
+        
+        # 准备颜色点（只设置实际数据条数的颜色）
+        points = []
+        for i in range(actual_count):
+            color_idx = i % len(ModernStyleConfig.CHART_COLORS)
+            points.append({
+                'fill': {'color': ModernStyleConfig.CHART_COLORS[color_idx]}
+            })
+        
         # 添加数据系列
         chart.add_series({
             'name': '发票类型',
-            'categories': f'={data_range.split("!")[0]}!$A$4:$A${100}',  # 足够大的范围
-            'values': f'={data_range.split("!")[0]}!$B$4:$B${100}',
+            'categories': f'={sheet_name}!$A$4:$A${categories_end}',
+            'values': f'={sheet_name}!$B$4:$B${categories_end}',
             'data_labels': {
                 'percentage': True,
                 'category': True,
                 'leader_lines': True,
-                'position': 'outside_end',
+                'position': 'best_fit',
+                'separator': '\n',
             },
-            'points': [
-                {'fill': {'color': color}} for color in ModernStyleConfig.CHART_COLORS
-            ],
+            'points': points,
         })
         
-        # 设置图表大小
-        chart.set_size({'width': 600, 'height': 450})
+        # 设置图表大小（更宽的宽度，让饼图更明显）
+        chart_height = max(400, 300 + actual_count * 30)
+        chart.set_size({'width': 750, 'height': chart_height})
         
         return chart
     
@@ -560,8 +573,8 @@ class ReportGenerator:
         # 写入数据
         self._write_dataframe(worksheet, df, start_row=2, has_total=True)
         
-        # 创建图表
-        chart_row = 4 + len(df)
+        # 创建图表（有合计行，所以位置需要调整）
+        chart_row = 6 + len(df)
         chart = self._create_monthly_chart(
             self.workbook, worksheet, 
             f'月度汇总!A4:E{3 + len(df)}',
@@ -616,11 +629,13 @@ class ReportGenerator:
         # 写入数据
         self._write_dataframe(worksheet, df, start_row=2, has_total=True)
         
-        # 创建图表
-        chart_row = 4 + len(df)
+        # 创建图表（有合计行，所以位置需要调整）
+        actual_count = len(df)
+        chart_row = 6 + actual_count
         chart = self._create_invoice_type_chart(
             self.workbook, worksheet,
-            f'发票类型!A4:D{3 + len(df)}'
+            f'发票类型!A4:D{3 + actual_count}',
+            actual_count
         )
         
         # 插入图表

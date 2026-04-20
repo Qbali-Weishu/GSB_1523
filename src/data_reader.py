@@ -88,22 +88,34 @@ class InvoiceDataReader:
         
         Returns:
             标准化后的DataFrame
+        
+        Raises:
+            ImportError: 如果缺少必要的Excel读取引擎
+            ValueError: 如果文件格式不支持
         """
         # 根据文件扩展名选择引擎
         if filepath.endswith('.xls'):
-            # 对于 .xls 文件，使用 xlrd 引擎
+            # 对于 .xls 文件，需要 xlrd 引擎
             try:
+                import xlrd
                 df = pd.read_excel(filepath, engine='xlrd')
             except ImportError:
-                # 如果没有安装 xlrd，尝试不指定引擎
-                df = pd.read_excel(filepath)
-        else:
-            # 对于 .xlsx 文件，使用 openpyxl 引擎
+                raise ImportError(
+                    f"读取 .xls 文件需要安装 xlrd 库。请运行: pip install xlrd>=2.0.0"
+                )
+        elif filepath.endswith('.xlsx'):
+            # 对于 .xlsx 文件，需要 openpyxl 引擎
             try:
+                import openpyxl
                 df = pd.read_excel(filepath, engine='openpyxl')
             except ImportError:
-                # 如果没有安装 openpyxl，尝试不指定引擎
-                df = pd.read_excel(filepath)
+                raise ImportError(
+                    f"读取 .xlsx 文件需要安装 openpyxl 库。请运行: pip install openpyxl>=3.1.0"
+                )
+        else:
+            raise ValueError(
+                f"不支持的文件格式: {os.path.basename(filepath)}。仅支持 .xls 和 .xlsx 格式。"
+            )
         
         # 标准化列名
         df = self._standardize_columns(df)

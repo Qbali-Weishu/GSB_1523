@@ -48,9 +48,11 @@ def parse_date(date_str: str, is_end_date: bool = False) -> Optional[datetime]:
     for fmt in exact_formats:
         try:
             dt = datetime.strptime(date_str, fmt)
-            # 如果是结束日期且是精确日期，设置时间为当天的 23:59:59
+            # 统一设置时间：开始日期为 00:00:00，结束日期为 23:59:59
             if is_end_date:
                 dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
+            else:
+                dt = dt.replace(hour=0, minute=0, second=0, microsecond=0)
             return dt
         except ValueError:
             continue

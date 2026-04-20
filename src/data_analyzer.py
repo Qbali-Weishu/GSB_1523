@@ -53,8 +53,10 @@ class InvoiceDataAnalyzer:
         Args:
             df: 发票数据DataFrame
         """
-        self.df = df.copy()
+        # 创建深拷贝，避免修改原始数据
+        self.df = df.copy(deep=True)
         self._validate_data()
+        self._preprocess_data()
     
     def _validate_data(self):
         """验证数据完整性"""
@@ -67,6 +69,18 @@ class InvoiceDataAnalyzer:
         if self.df.empty:
             raise ValueError("数据为空")
     
+    def _preprocess_data(self):
+        """数据预处理 - 在初始化时完成，避免在方法中修改self.df"""
+        # 确保发票日期是datetime类型
+        if not pd.api.types.is_datetime64_any_dtype(self.df['发票日期']):
+            self.df['发票日期'] = pd.to_datetime(self.df['发票日期'], errors='coerce')
+        
+        # 确保数值列是数值类型
+        numeric_cols = ['不含税金额', '税额', '价税合计', '税率']
+        for col in numeric_cols:
+            if col in self.df.columns:
+                self.df[col] = pd.to_numeric(self.df[col], errors='coerce').fillna(0)
+    
     def calculate_monthly_summary(self) -> List[MonthlySummary]:
         """
         计算月度汇总
@@ -74,15 +88,8 @@ class InvoiceDataAnalyzer:
         Returns:
             月度汇总列表
         """
-        # 确保发票日期是datetime类型
-        if not pd.api.types.is_datetime64_any_dtype(self.df['发票日期']):
-            self.df['发票日期'] = pd.to_datetime(self.df['发票日期'])
-        
-        # 按月份分组
-        self.df['月份'] = self.df['发票日期'].dt.to_period('M')
-        
-        # 聚合计算
-        monthly = self.df.groupby('月份').agg({
+        # 使用临时的月份列进行分组，不修改self.df
+        monthly = self.df.groupby(self.df['发票日期'].dt.to_period('M')).agg({
             '不含税金额': 'sum',
             '税额': 'sum',
             '价税合计': 'sum',
