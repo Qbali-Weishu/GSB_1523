@@ -19,12 +19,16 @@ from data_analyzer import InvoiceDataAnalyzer
 from report_generator import ReportGenerator
 
 
-def parse_date(date_str: str) -> Optional[datetime]:
+import calendar
+
+
+def parse_date(date_str: str, is_end_date: bool = False) -> Optional[datetime]:
     """
     解析日期字符串
     
     Args:
-        date_str: 日期字符串，支持 YYYY-MM-DD 或 YYYY/MM/DD 格式
+        date_str: 日期字符串，支持 YYYY-MM-DD 或 YYYY/MM/DD 或 YYYY-MM 格式
+        is_end_date: 是否是结束日期，如果是且输入的是月份，则自动设为当月最后一天
     
     Returns:
         datetime对象或None
@@ -32,22 +36,83 @@ def parse_date(date_str: str) -> Optional[datetime]:
     if not date_str:
         return None
     
-    formats = [
+    date_str = date_str.strip()
+    
+    # 尝试精确日期格式（带日）
+    exact_formats = [
         '%Y-%m-%d',
         '%Y/%m/%d',
         '%Y%m%d',
-        '%Y-%m',
-        '%Y/%m',
     ]
     
-    for fmt in formats:
+    for fmt in exact_formats:
         try:
-            dt = datetime.strptime(date_str.strip(), fmt)
+            dt = datetime.strptime(date_str, fmt)
+            # 如果是结束日期且是精确日期，设置时间为当天的 23:59:59
+            if is_end_date:
+                dt = dt.replace(hour=23, minute=59, second=59, microsecond=999999)
             return dt
         except ValueError:
             continue
     
-    raise ValueError(f"无法解析日期格式: {date_str}，支持的格式: YYYY-MM-DD, YYYY/MM/DD, YYYYMM")
+    # 尝试月份格式（不带日）
+    month_formats = [
+        '%Y-%m',
+        '%Y/%m',
+    ]
+    
+    for fmt in month_formats:
+        try:
+            dt = datetime.strptime(date_str, fmt)
+            year = dt.year
+            month = dt.month
+            
+            if is_end_date:
+                # 结束日期：设为当月最后一天的 23:59:59
+                _, last_day = calendar.monthrange(year, month)
+                dt = datetime(year, month, last_day, 23, 59, 59, 999999)
+            else:
+                # 开始日期：设为当月第一天的 00:00:00
+                dt = datetime(year, month, 1, 0, 0, 0)
+            
+            return dt
+        except ValueError:
+            continue
+    
+    raise ValueError(f"无法解析日期格式: {date_str}，支持的格式: YYYY-MM-DD, YYYY/MM/DD, YYYYMM, YYYY-MM")
+
+
+import json
+
+
+def parse_column_map(column_map_arg: Optional[str]) -> Optional[dict]:
+    """
+    解析列名映射参数
+    
+    Args:
+        column_map_arg: 参数值，可以是JSON字符串或JSON文件路径
+    
+    Returns:
+        列名字典或None
+    """
+    if not column_map_arg:
+        return None
+    
+    # 尝试解析为JSON字符串
+    try:
+        return json.loads(column_map_arg)
+    except json.JSONDecodeError:
+        pass
+    
+    # 尝试作为JSON文件读取
+    if os.path.exists(column_map_arg):
+        try:
+            with open(column_map_arg, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except Exception as e:
+            raise ValueError(f"无法读取列名映射文件: {column_map_arg}, 错误: {e}")
+    
+    raise ValueError(f"无法解析列名映射: {column_map_arg}，请提供有效的JSON字符串或JSON文件路径")
 
 
 def main():
@@ -61,6 +126,16 @@ def main():
   python invoice_analyzer.py -d ./data -o ./output/report.xlsx
   python invoice_analyzer.py -d ./data -s 2026-01-01 -e 2026-03-31
   python invoice_analyzer.py -d ./data --start-date 2026-01 --end-date 2026-03
+
+列名映射示例:
+  # 使用JSON字符串
+  python invoice_analyzer.py -d ./data --column-map '{"客户": "购买方名称", "开票日期": "发票日期"}'
+  
+  # 使用JSON文件
+  python invoice_analyzer.py -d ./data --column-map column_mapping.json
+
+标准列名列表:
+  发票号码, 发票日期, 购买方名称, 销售方名称, 发票类型, 税率, 不含税金额, 税额, 价税合计
         '''
     )
     
@@ -89,6 +164,12 @@ def main():
     )
     
     parser.add_argument(
+        '--column-map',
+        default=None,
+        help='自定义列名映射（可选），支持JSON字符串或JSON文件路径。格式: {"实际列名": "标准列名"}'
+    )
+    
+    parser.add_argument(
         '--include-raw-data',
         action='store_true',
         help='是否在报表中包含原始数据（可选）'
@@ -96,10 +177,18 @@ def main():
     
     args = parser.parse_args()
     
+    # 解析列名映射
+    column_mapping = None
+    try:
+        column_mapping = parse_column_map(args.column_map)
+    except ValueError as e:
+        print(f"错误: {e}")
+        sys.exit(1)
+    
     # 解析日期
     try:
-        start_date = parse_date(args.start_date) if args.start_date else None
-        end_date = parse_date(args.end_date) if args.end_date else None
+        start_date = parse_date(args.start_date, is_end_date=False) if args.start_date else None
+        end_date = parse_date(args.end_date, is_end_date=True) if args.end_date else None
     except ValueError as e:
         print(f"错误: {e}")
         sys.exit(1)
@@ -120,9 +209,11 @@ def main():
     print(f'数据目录: {args.data_dir}')
     print(f'输出文件: {args.output}')
     if start_date:
-        print(f'开始日期: {start_date.strftime("%Y-%m-%d")}')
+        print(f'开始日期: {start_date.strftime("%Y-%m-%d %H:%M:%S")}')
     if end_date:
-        print(f'结束日期: {end_date.strftime("%Y-%m-%d")}')
+        print(f'结束日期: {end_date.strftime("%Y-%m-%d %H:%M:%S")}')
+    if column_mapping:
+        print(f'自定义列名映射: {column_mapping}')
     print(f'包含原始数据: {args.include_raw_data}')
     print('='*60)
     print()
@@ -130,7 +221,7 @@ def main():
     try:
         # 1. 读取数据
         print('【步骤 1/4】正在读取发票数据...')
-        reader = InvoiceDataReader(args.data_dir)
+        reader = InvoiceDataReader(args.data_dir, column_mapping=column_mapping)
         df = reader.read_all_files(start_date=start_date, end_date=end_date)
         
         if df.empty:

@@ -8,7 +8,7 @@
 import pandas as pd
 import os
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict
 
 
 class InvoiceDataReader:
@@ -17,27 +17,48 @@ class InvoiceDataReader:
     支持读取多个Excel文件并合并
     """
     
-    # 必需的列名映射（支持不同的列名格式）
-    REQUIRED_COLUMNS = {
+    # 标准列名定义
+    STANDARD_COLUMNS = [
+        '发票号码', '发票日期', '购买方名称', '销售方名称',
+        '发票类型', '税率', '不含税金额', '税额', '价税合计'
+    ]
+    
+    # 必需的列（缺少会报错）
+    REQUIRED_COLUMNS = ['发票号码', '发票日期', '不含税金额', '税额', '价税合计']
+    
+    # 默认列名映射（标准列名 -> 可能的别名列表）
+    DEFAULT_COLUMN_MAPPING = {
         '发票号码': ['发票号码', '发票号', '发票编号'],
         '发票日期': ['发票日期', '开票日期', '日期'],
         '购买方名称': ['购买方名称', '购买方', '客户名称', '客户'],
         '销售方名称': ['销售方名称', '销售方', '销货方'],
         '发票类型': ['发票类型', '类型', '票种'],
+        '税率': ['税率', '征收率'],
         '不含税金额': ['不含税金额', '金额', '不含税价', '价款'],
         '税额': ['税额', '税金', '增值税额'],
-        '价税合计': ['价税合计', '合计金额', '总金额', '含税金额'],
+        '价税合计': ['价税合计', '合计金额', '总金额', '含税金额', '金额合计'],
     }
     
-    def __init__(self, data_dir: str):
+    def __init__(self, data_dir: str, column_mapping: Optional[Dict[str, str]] = None):
         """
         初始化数据读取器
         
         Args:
             data_dir: 数据目录路径
+            column_mapping: 自定义列名映射，格式: {'实际列名': '标准列名'}
+                           例如: {'客户': '购买方名称', '开票日期': '发票日期'}
         """
         self.data_dir = data_dir
         self.all_data: Optional[pd.DataFrame] = None
+        
+        # 用户自定义映射（实际列名 -> 标准列名）
+        self.custom_column_mapping = column_mapping or {}
+        
+        # 构建反向映射（别名 -> 标准列名），用于自动匹配
+        self.alias_to_standard = {}
+        for standard_name, aliases in self.DEFAULT_COLUMN_MAPPING.items():
+            for alias in aliases:
+                self.alias_to_standard[alias] = standard_name
     
     def find_excel_files(self) -> List[str]:
         """
@@ -68,8 +89,21 @@ class InvoiceDataReader:
         Returns:
             标准化后的DataFrame
         """
-        # 读取Excel文件
-        df = pd.read_excel(filepath, engine='openpyxl')
+        # 根据文件扩展名选择引擎
+        if filepath.endswith('.xls'):
+            # 对于 .xls 文件，使用 xlrd 引擎
+            try:
+                df = pd.read_excel(filepath, engine='xlrd')
+            except ImportError:
+                # 如果没有安装 xlrd，尝试不指定引擎
+                df = pd.read_excel(filepath)
+        else:
+            # 对于 .xlsx 文件，使用 openpyxl 引擎
+            try:
+                df = pd.read_excel(filepath, engine='openpyxl')
+            except ImportError:
+                # 如果没有安装 openpyxl，尝试不指定引擎
+                df = pd.read_excel(filepath)
         
         # 标准化列名
         df = self._standardize_columns(df)
@@ -82,63 +116,14 @@ class InvoiceDataReader:
         
         return df
     
-    def _safe_column_match(self, col_clean: str, standard_name: str, alternatives: List[str]) -> bool:
-        """
-        安全的列名模糊匹配
-        避免 '税额' 匹配到 '不含税金额' 这样的情况
-        
-        Args:
-            col_clean: 清理后的列名
-            standard_name: 标准列名
-            alternatives: 备选列名列表
-        
-        Returns:
-            是否匹配
-        """
-        import re
-        
-        # 检查所有备选名（包括标准名）
-        all_names = [standard_name] + alternatives
-        
-        for name in all_names:
-            # 跳过太短的名称，避免误匹配
-            if len(name) < 2:
-                continue
-            
-            # 检查列名是否包含该名称
-            if name in col_clean:
-                # 找到名称在列名中的位置
-                idx = col_clean.find(name)
-                
-                # 检查前缀：名称前的字符应该是非汉字或边界
-                # 这样 '税额' 就不会匹配到 '不含税金额' 中的 '税额'
-                prefix_ok = False
-                if idx == 0:
-                    prefix_ok = True
-                else:
-                    # 检查前一个字符
-                    prev_char = col_clean[idx - 1]
-                    # 非汉字字符（如括号、下划线、空格等）
-                    if not ('\u4e00' <= prev_char <= '\u9fff'):
-                        prefix_ok = True
-                
-                # 检查后缀：名称后的字符应该是非汉字或边界
-                suffix_ok = False
-                if idx + len(name) >= len(col_clean):
-                    suffix_ok = True
-                else:
-                    next_char = col_clean[idx + len(name)]
-                    if not ('\u4e00' <= next_char <= '\u9fff'):
-                        suffix_ok = True
-                
-                if prefix_ok and suffix_ok:
-                    return True
-        
-        return False
-    
     def _standardize_columns(self, df: pd.DataFrame) -> pd.DataFrame:
         """
         标准化列名和数据格式
+        
+        匹配优先级：
+        1. 用户自定义映射（最高优先级）
+        2. 列名已经是标准列名
+        3. 列名是已知的别名（精确匹配）
         
         Args:
             df: 原始DataFrame
@@ -150,38 +135,44 @@ class InvoiceDataReader:
         column_mapping = {}
         used_columns = set()
         
-        for standard_name, alternatives in self.REQUIRED_COLUMNS.items():
+        # 1. 优先应用用户自定义映射
+        for actual_name, standard_name in self.custom_column_mapping.items():
+            # 检查实际列名是否存在于数据中
             for col in df.columns:
-                if col in used_columns:
-                    continue
-                
                 col_clean = str(col).strip()
-                
-                # 1. 优先精确匹配标准名
-                if col_clean == standard_name:
+                if col_clean == actual_name and col not in used_columns:
                     column_mapping[col] = standard_name
                     used_columns.add(col)
                     break
-                
-                # 2. 精确匹配备选名
-                if col_clean in alternatives:
+        
+        # 2. 对剩余列进行自动匹配
+        for col in df.columns:
+            if col in used_columns:
+                continue
+            
+            col_clean = str(col).strip()
+            
+            # 2.1 检查是否已经是标准列名
+            if col_clean in self.STANDARD_COLUMNS:
+                column_mapping[col] = col_clean
+                used_columns.add(col)
+                continue
+            
+            # 2.2 检查是否是已知的别名（精确匹配）
+            if col_clean in self.alias_to_standard:
+                standard_name = self.alias_to_standard[col_clean]
+                # 确保这个标准列名还没有被其他列占用
+                if standard_name not in column_mapping.values():
                     column_mapping[col] = standard_name
                     used_columns.add(col)
-                    break
-                
-                # 3. 模糊匹配（列名包含标准名，且标准名前后是非汉字或边界）
-                # 避免 '税额' 匹配到 '不含税金额' 这样的情况
-                if self._safe_column_match(col_clean, standard_name, alternatives):
-                    column_mapping[col] = standard_name
-                    used_columns.add(col)
-                    break
+                    continue
         
         # 重命名列
         df = df.rename(columns=column_mapping)
         
         # 检查必需的列是否存在
         missing_cols = []
-        for col in ['发票号码', '发票日期', '不含税金额', '税额', '价税合计']:
+        for col in self.REQUIRED_COLUMNS:
             if col not in df.columns:
                 missing_cols.append(col)
         

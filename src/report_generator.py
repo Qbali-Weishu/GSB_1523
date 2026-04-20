@@ -58,7 +58,6 @@ class ReportGenerator:
         """创建单元格格式"""
         # 标题格式
         self.formats['title'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 18,
             'bold': True,
             'align': 'center',
@@ -70,7 +69,6 @@ class ReportGenerator:
         
         # 副标题格式
         self.formats['subtitle'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 12,
             'align': 'center',
             'valign': 'vcenter',
@@ -81,7 +79,6 @@ class ReportGenerator:
         
         # 表头格式
         self.formats['header'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 11,
             'bold': True,
             'align': 'center',
@@ -95,7 +92,6 @@ class ReportGenerator:
         
         # 数据行格式（交替行色）
         self.formats['data_row_even'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'center',
             'valign': 'vcenter',
@@ -106,7 +102,6 @@ class ReportGenerator:
         })
         
         self.formats['data_row_odd'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'center',
             'valign': 'vcenter',
@@ -118,7 +113,6 @@ class ReportGenerator:
         
         # 金额格式
         self.formats['amount'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'right',
             'valign': 'vcenter',
@@ -130,7 +124,6 @@ class ReportGenerator:
         })
         
         self.formats['amount_odd'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'right',
             'valign': 'vcenter',
@@ -143,7 +136,6 @@ class ReportGenerator:
         
         # 百分比格式
         self.formats['percent'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'center',
             'valign': 'vcenter',
@@ -156,7 +148,6 @@ class ReportGenerator:
         
         # 排名格式
         self.formats['rank'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'bold': True,
             'align': 'center',
@@ -169,7 +160,6 @@ class ReportGenerator:
         
         # 汇总行格式
         self.formats['total'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 11,
             'bold': True,
             'align': 'right',
@@ -183,7 +173,6 @@ class ReportGenerator:
         
         # 左对齐文本格式
         self.formats['text_left'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'left',
             'valign': 'vcenter',
@@ -194,7 +183,6 @@ class ReportGenerator:
         })
         
         self.formats['text_left_odd'] = self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 10,
             'align': 'left',
             'valign': 'vcenter',
@@ -289,20 +277,16 @@ class ReportGenerator:
         column_chart = workbook.add_chart({'type': 'column'})
         column_chart.set_title({
             'name': '月度金额统计',
-            'name_font': {'name': '微软雅黑', 'size': 14, 'bold': True}
         })
         column_chart.set_x_axis({
             'name': '月份',
-            'name_font': {'name': '微软雅黑', 'size': 10}
         })
         column_chart.set_y_axis({
             'name': '金额（元）',
-            'name_font': {'name': '微软雅黑', 'size': 10},
             'num_format': '#,##0',
         })
         column_chart.set_legend({
             'position': 'bottom',
-            'font': {'name': '微软雅黑', 'size': 10}
         })
         column_chart.set_style(10)  # 现代风格
         
@@ -336,7 +320,6 @@ class ReportGenerator:
         # 设置次坐标轴
         line_chart.set_y2_axis({
             'name': '发票张数',
-            'name_font': {'name': '微软雅黑', 'size': 10},
             'major_gridlines': {'visible': False},
         })
         
@@ -348,7 +331,7 @@ class ReportGenerator:
         
         return column_chart
     
-    def _create_buyer_chart(self, workbook, worksheet, data_range: str, top_n: int = 10):
+    def _create_buyer_chart(self, workbook, worksheet, data_range: str, top_n: int = 10, actual_count: int = 10):
         """
         创建购买方TOP10图表（柱状图）
         
@@ -357,20 +340,18 @@ class ReportGenerator:
             worksheet: 工作表对象
             data_range: 数据范围
             top_n: TOP数量
+            actual_count: 实际数据条数
         """
         chart = workbook.add_chart({'type': 'bar'})
         chart.set_title({
-            'name': f'购买方金额TOP{top_n}排名',
-            'name_font': {'name': '微软雅黑', 'size': 14, 'bold': True}
+            'name': f'购买方金额TOP{actual_count}排名',
         })
         chart.set_x_axis({
             'name': '不含税金额（元）',
-            'name_font': {'name': '微软雅黑', 'size': 10},
             'num_format': '#,##0',
         })
         chart.set_y_axis({
             'name': '购买方',
-            'name_font': {'name': '微软雅黑', 'size': 10},
             'reverse': True,
         })
         chart.set_legend({'none': True})
@@ -378,7 +359,15 @@ class ReportGenerator:
         
         # 添加数据系列
         categories_start = 4
-        categories_end = 3 + top_n
+        categories_end = 3 + actual_count
+        
+        # 准备点颜色
+        points = []
+        for i in range(actual_count):
+            color_idx = i % len(ModernStyleConfig.CHART_COLORS)
+            points.append({
+                'fill': {'color': ModernStyleConfig.CHART_COLORS[color_idx]},
+            })
         
         chart.add_series({
             'name': '不含税金额',
@@ -387,23 +376,13 @@ class ReportGenerator:
             'data_labels': {
                 'value': True,
                 'num_format': '#,##0',
-                'font': {'name': '微软雅黑', 'size': 9}
             },
+            'points': points,
         })
         
-        # 设置点颜色
-        for i in range(top_n):
-            color_idx = i % len(ModernStyleConfig.CHART_COLORS)
-            chart.add_series({
-                'values': f'={data_range.split("!")[0]}!$C${categories_start + i}',
-                'fill': {'color': ModernStyleConfig.CHART_COLORS[color_idx]},
-                'border': {'none': True},
-                'overlap': 100,
-                'gap': 50,
-            })
-        
         # 设置图表大小
-        chart.set_size({'width': 800, 'height': 500})
+        chart_height = max(300, 50 + actual_count * 45)
+        chart.set_size({'width': 800, 'height': chart_height})
         
         return chart
     
@@ -419,11 +398,9 @@ class ReportGenerator:
         chart = workbook.add_chart({'type': 'pie'})
         chart.set_title({
             'name': '发票类型金额占比',
-            'name_font': {'name': '微软雅黑', 'size': 14, 'bold': True}
         })
         chart.set_legend({
             'position': 'bottom',
-            'font': {'name': '微软雅黑', 'size': 10}
         })
         chart.set_style(10)
         
@@ -436,7 +413,6 @@ class ReportGenerator:
                 'percentage': True,
                 'category': True,
                 'leader_lines': True,
-                'font': {'name': '微软雅黑', 'size': 10},
                 'position': 'outside_end',
             },
             'points': [
@@ -462,12 +438,7 @@ class ReportGenerator:
             os.makedirs(output_dir)
         
         # 创建工作簿
-        self.workbook = xlsxwriter.Workbook(self.output_path, {
-            'default_format_properties': {
-                'font_name': '微软雅黑',
-                'font_size': 10,
-            }
-        })
+        self.workbook = xlsxwriter.Workbook(self.output_path)
         
         # 创建格式
         self._create_formats()
@@ -517,7 +488,6 @@ class ReportGenerator:
         
         # 统计信息标题
         worksheet.write('B5', '一、总体统计', self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 14,
             'bold': True,
             'font_color': ModernStyleConfig.COLORS['primary'],
@@ -547,7 +517,6 @@ class ReportGenerator:
         # 报表导航
         nav_row = 8 + len(info_items)
         worksheet.write(f'B{nav_row}', '二、报表导航', self.workbook.add_format({
-            'font_name': '微软雅黑',
             'font_size': 14,
             'bold': True,
             'font_color': ModernStyleConfig.COLORS['primary'],
@@ -567,7 +536,6 @@ class ReportGenerator:
                 f'B{row}', f"internal:'{sheet_name}'!A1",
                 string=sheet_name,
                 cell_format=self.workbook.add_format({
-                    'font_name': '微软雅黑',
                     'font_size': 11,
                     'bold': True,
                     'font_color': ModernStyleConfig.COLORS['primary'],
@@ -620,11 +588,13 @@ class ReportGenerator:
         self._write_dataframe(worksheet, df, start_row=2, has_total=False)
         
         # 创建图表
-        chart_row = 4 + len(df)
+        actual_count = len(df)
+        chart_row = 4 + actual_count
         chart = self._create_buyer_chart(
             self.workbook, worksheet,
-            f'购买方TOP10!A4:E{3 + len(df)}',
-            len(df)
+            f'购买方TOP10!A4:E{3 + actual_count}',
+            actual_count,
+            actual_count
         )
         
         # 插入图表
